@@ -28,6 +28,7 @@ import {
   formatShowDateFull,
 } from "@/lib/format";
 import type { Settlement, Recoup } from "@/db/schema";
+import { VsSettlement } from "./vs-settlement";
 import { Logomark } from "@/components/brand/logo";
 
 const RECOUP_LABELS: Record<Recoup["category"], string> = {
@@ -72,6 +73,9 @@ export default async function SettlePage({
   const totalFees = ticketSales.reduce((sum, t) => sum + t.fees, 0);
   const totalExpenses = expenses
     .filter((e) => !e.absorbedByVenue)
+    .reduce((sum, e) => sum + e.amount, 0);
+  const hospitalityExpenses = expenses
+    .filter((e) => !e.absorbedByVenue && e.category === "hospitality")
     .reduce((sum, e) => sum + e.amount, 0);
 
   const disputedRecoups = recoups.filter((r) => r.status === "disputed");
@@ -127,7 +131,20 @@ export default async function SettlePage({
       )}
 
       <div className="space-y-6 mt-6">
-        {!calc.supported ? (
+        {deal.dealType === "vs" ? (
+          <VsSettlement
+            deal={deal}
+            showId={show.id}
+            grossBoxOffice={grossSoFar}
+            ticketingFees={totalFees}
+            expenses={totalExpenses}
+            hospitalityExpenses={hospitalityExpenses}
+            ticketsSold={ticketSales.reduce((s, t) => s + (t.qty ?? 0), 0)}
+            capacity={data.venue?.capacity ?? null}
+            existingSettlement={settlement}
+            recoups={recoups}
+          />
+        ) : !calc.supported ? (
           <UnsupportedDeal
             dealType={calc.dealType}
             deal={deal}
@@ -142,7 +159,7 @@ export default async function SettlePage({
           <SupportedSettlement calc={calc} existingSettlement={settlement} />
         )}
 
-        {recoups.length > 0 && <RecoupsSection recoups={recoups} />}
+        {recoups.length > 0 && deal.dealType !== "vs" && <RecoupsSection recoups={recoups} />}
 
         {settlement && (settlement.signoffText || settlement.notes) && (
           <SignoffSection settlement={settlement} />
