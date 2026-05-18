@@ -128,6 +128,7 @@ export function VsSettlement({
         terms={terms!}
         actuals={actuals}
         calc={calc}
+        dealNotesFreetext={deal.dealNotesFreetext}
         onActualsChange={setActuals}
         onCalculate={() => setCalc(calculateVsDeal(terms!, actuals))}
         onBack={() => setStep("review")}
@@ -141,6 +142,7 @@ export function VsSettlement({
       terms={terms!}
       actuals={actuals}
       calc={calc!}
+      dealNotesFreetext={deal.dealNotesFreetext}
       showId={showId}
       existingSettlement={existingSettlement}
       recoups={recoups}
@@ -546,6 +548,7 @@ function Screen2Calculate({
   terms,
   actuals,
   calc,
+  dealNotesFreetext,
   onActualsChange,
   onCalculate,
   onBack,
@@ -554,6 +557,7 @@ function Screen2Calculate({
   terms: VsDealTerms;
   actuals: VsActuals;
   calc: VsCalcResult | null;
+  dealNotesFreetext: string | null;
   onActualsChange: (a: VsActuals) => void;
   onCalculate: () => void;
   onBack: () => void;
@@ -565,6 +569,38 @@ function Screen2Calculate({
   return (
     <div className="space-y-5">
       <StepBar current={2} />
+
+      {/* Deal terms reference */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Deal terms</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-[12.5px]">
+            <TermLine label="Guarantee" value={formatMoney(terms.guarantee)} />
+            <TermLine label="Percentage" value={`${Math.round(terms.percentage * 100)}% of ${terms.percentage_basis}`} />
+            {terms.expense_cap != null && <TermLine label="Expense cap" value={formatMoney(terms.expense_cap)} />}
+            {terms.hospitality_cap != null && <TermLine label="Hospitality cap" value={formatMoney(terms.hospitality_cap)} />}
+            {terms.walkout_pot.enabled && terms.walkout_pot.threshold != null && (
+              <TermLine label="Walkout pot" value={`${Math.round(terms.walkout_pot.artist_share * 100)}% above ${formatMoney(terms.walkout_pot.threshold)}`} />
+            )}
+            {terms.ratchet.enabled && terms.ratchet.threshold_pct_capacity != null && (
+              <TermLine label="Ratchet" value={`${Math.round(terms.ratchet.base_percentage! * 100)}% → ${Math.round(terms.ratchet.ratcheted_percentage! * 100)}% at ${Math.round(terms.ratchet.threshold_pct_capacity * 100)}% sold`} />
+            )}
+            {terms.performance_bonuses.length > 0 && (
+              <TermLine label="Bonuses" value={`${terms.performance_bonuses.length} bonus${terms.performance_bonuses.length === 1 ? "" : "es"}`} />
+            )}
+          </div>
+          {dealNotesFreetext && (
+            <div className="mt-4">
+              <div className="eyebrow text-[10px] text-ink-500 mb-2">Deal notes</div>
+              <div className="text-[12.5px] text-ink-800 bg-canvas-soft rounded-lg p-4 ring-1 ring-ink-200/60 leading-relaxed">
+                {dealNotesFreetext}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Actuals inputs */}
       <Card accent="brand">
@@ -697,6 +733,7 @@ function Screen3Summary({
   terms,
   actuals,
   calc,
+  dealNotesFreetext,
   showId,
   existingSettlement,
   recoups,
@@ -705,6 +742,7 @@ function Screen3Summary({
   terms: VsDealTerms;
   actuals: VsActuals;
   calc: VsCalcResult;
+  dealNotesFreetext: string | null;
   showId: string;
   existingSettlement: Settlement | null;
   recoups: Recoup[];
@@ -805,6 +843,14 @@ function Screen3Summary({
               <TermLine label="Ratchet" value={`${Math.round(terms.ratchet.base_percentage! * 100)}% → ${Math.round(terms.ratchet.ratcheted_percentage! * 100)}% at ${Math.round(terms.ratchet.threshold_pct_capacity * 100)}% sold`} />
             )}
           </div>
+          {dealNotesFreetext && (
+            <div className="mt-4">
+              <div className="eyebrow text-[10px] text-ink-500 mb-2">Deal notes</div>
+              <div className="text-[12.5px] text-ink-800 bg-canvas-soft rounded-lg p-4 ring-1 ring-ink-200/60 leading-relaxed">
+                {dealNotesFreetext}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

@@ -98,12 +98,25 @@ export function calculateVsDeal(
         : subtotal;
 
     const notes: string[] = [];
-    if (terms.hospitality_cap != null && hosp > terms.hospitality_cap)
-      notes.push(`hospitality capped at ${fmt(terms.hospitality_cap)} (actual ${fmt(hosp)})`);
-    if (terms.expense_cap != null && subtotal > terms.expense_cap)
-      notes.push(`overall expense cap ${fmt(terms.expense_cap)} applied`);
-    if (notes.length === 0)
-      notes.push(`${fmt(nonHosp)} non-hosp + ${fmt(hospCapped)} hospitality`);
+
+    // Always show the raw breakdown so the worksheet is self-contained
+    notes.push(`${fmt(nonHosp)} non-hosp + ${fmt(hosp)} hospitality`);
+
+    // Hospitality cap — always show if set, whether binding or not
+    if (terms.hospitality_cap != null) {
+      if (hosp > terms.hospitality_cap)
+        notes.push(`hospitality capped at ${fmt(terms.hospitality_cap)} (actual ${fmt(hosp)}) → ${fmt(hospCapped)} allowed`);
+      else
+        notes.push(`hospitality cap ${fmt(terms.hospitality_cap)} not reached`);
+    }
+
+    // Overall expense cap — always show if set, whether binding or not
+    if (terms.expense_cap != null) {
+      if (subtotal > terms.expense_cap)
+        notes.push(`overall expense cap ${fmt(terms.expense_cap)} applied (subtotal was ${fmt(subtotal)})`);
+      else
+        notes.push(`expense cap ${fmt(terms.expense_cap)} not reached`);
+    }
 
     steps.push({
       label: "Step 4 · Allowable expenses",
