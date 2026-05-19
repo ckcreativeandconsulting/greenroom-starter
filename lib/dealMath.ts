@@ -61,6 +61,21 @@ interface CalcInput {
   ticketsSold?: number;
 }
 
+type WalkoutCandidate = { label: string; threshold: number; percentage: number; value: number };
+
+function getWalkoutCandidates(bonuses: Bonus[], gross: number): WalkoutCandidate[] {
+  return bonuses
+    .filter((b): b is Extract<Bonus, { type: "gross_percentage_above_threshold" }> =>
+      b.type === "gross_percentage_above_threshold"
+    )
+    .map((b) => ({
+      label: b.label,
+      threshold: b.threshold,
+      percentage: b.percentage,
+      value: gross > b.threshold ? (gross - b.threshold) * b.percentage : 0,
+    }));
+}
+
 export function parseBonuses(deal: Deal): Bonus[] {
   if (!deal.bonusesJson) return [];
   try {
@@ -168,21 +183,121 @@ export function calculateSettlement(input: CalcInput): SettlementCalculation {
     };
   }
 
-  // ---------- everything else: not supported ----------
-  const friendlyName: Record<Deal["dealType"], string> = {
-    flat: "Flat guarantee",
-    percentage_of_gross: "Percentage of gross",
-    percentage_of_net: "Percentage of net",
-    vs: "Vs deal (guarantee vs %)",
-    door: "Door deal",
-  };
+  // ---------- percentage of net ----------
+  if (deal.dealType === "percentage_of_net") {
+    if (deal.percentage == null) {
+      return {
+        supported: false,
+        reason: "Percentage-of-net deal is missing a percentage.",
+        dealType: deal.dealType,
+      };
+    }
+    const cappedExpenses = deal.expenseCap != null
+      ? Math.min(totalExpenses, deal.expenseCap)
+      : totalExpenses;
+    const netBoxOffice = grossBoxOffice - totalFees - cappedExpenses;
+    const payout = Math.max(0, netBoxOffice) * deal.percentage;
+    const bonusResult = applyBonuses(parseBonuses(deal), {
+      gross: grossBoxOffice,
+      tickets,
+      capacity: venueCapacity,
+    });
 
+    const steps: { label: string; value: number; note?: string }[] = [
+      { label: "Gross box office", value: grossBoxOffice },
+      { label: "− Ticketing fees", value: -totalFees },
+      { label: "− Approved expenses", value: -cappedExpenses,
+        note: deal.expenseCap != null && totalExpenses > deal.expenseCap
+          ? `Capped at $${deal.expenseCap.toLocaleString()} (actual $${totalExpenses.toLocaleString()})`
+          : undefined },
+      { label: "= Net box office", value: netBoxOffice },
+      { label: `× ${(deal.percentage * 100).toFixed(0)}%`, value: payout },
+      ...bonusResult.applied.map((b) => ({ label: b.label, value: b.amount, note: b.reason })),
+    ];
+
+    return {
+      supported: true,
+      grossBoxOffice,
+      netBoxOffice,
+      totalExpenses: cappedExpenses,
+      totalToArtist: payout + bonusResult.totalApplied,
+      steps,
+      finalFormula: `(gross − fees − expenses) × ${deal.percentage} = ${payout.toFixed(2)}`,
+      bonusesApplied: bonusResult.applied,
+      bonusesNotTriggered: bonusResult.notTriggered,
+    };
+  }
+
+  // ---------- vs deal (guarantee vs % of net, whichever is greater) ----------
+  if (deal.dealType === "vs") {
+    if (deal.guaranteeAmount == null || deal.percentage == null) {
+      return {
+        supported: false,
+        reason: "Vs deal requires both a guarantee amount and a percentage.",
+        dealType: deal.dealType,
+      };
+    }
+    const cappedExpenses = deal.expenseCap != null
+      ? Math.min(totalExpenses, deal.expenseCap)
+      : totalExpenses;
+    const netBoxOffice = grossBoxOffice - totalFees - cappedExpenses;
+    const percentageSide = Math.max(0, netBoxOffice) * deal.percentage;
+    const guaranteeSide = deal.guaranteeAmount;
+
+    const parsedBonuses = parseBonuses(deal);
+    const walkouts = getWalkoutCandidates(parsedBonuses, grossBoxOffice);
+    const walkoutMax = walkouts.length > 0 ? Math.max(...walkouts.map((w) => w.value)) : 0;
+    const baseAmount = Math.max(guaranteeSide, percentageSide, walkoutMax);
+
+    const guaranteeWon = baseAmount === guaranteeSide && guaranteeSide >= percentageSide && guaranteeSide >= walkoutMax;
+    const percentageWon = percentageSide > guaranteeSide && percentageSide >= walkoutMax;
+    const walkoutWon = walkoutMax > guaranteeSide && walkoutMax > percentageSide;
+
+    const regularBonuses = parsedBonuses.filter((b) => b.type !== "gross_percentage_above_threshold");
+    const bonusResult = applyBonuses(regularBonuses, {
+      gross: grossBoxOffice,
+      tickets,
+      capacity: venueCapacity,
+    });
+
+    const expenseCapNote = deal.expenseCap != null && totalExpenses > deal.expenseCap
+      ? `Actual $${totalExpenses.toLocaleString()} → capped at $${deal.expenseCap.toLocaleString()} per deal`
+      : undefined;
+
+    const steps: { label: string; value: number; note?: string }[] = [
+      { label: "Flat guarantee", value: guaranteeSide, note: guaranteeWon ? "Applied — highest option" : "Not applied" },
+      { label: "Gross box office", value: grossBoxOffice },
+      { label: "− Ticketing fees", value: -totalFees },
+      { label: "− Approved expenses", value: -cappedExpenses, note: expenseCapNote },
+      { label: "= Net box office", value: netBoxOffice },
+      { label: `× ${(deal.percentage * 100).toFixed(0)}% of net`, value: percentageSide, note: percentageWon ? "Applied — highest option" : "Not applied" },
+      ...walkouts.map((w) => ({
+        label: w.label,
+        value: w.value,
+        note: `${(w.percentage * 100).toFixed(0)}% × ($${grossBoxOffice.toLocaleString()} − $${w.threshold.toLocaleString()})${walkoutWon && w.value === walkoutMax ? " · Applied — highest option" : " · Not applied"}`,
+      })),
+      { label: "= Artist base", value: baseAmount },
+      ...bonusResult.applied.map((b) => ({ label: b.label, value: b.amount, note: b.reason })),
+    ];
+
+    return {
+      supported: true,
+      grossBoxOffice,
+      netBoxOffice,
+      totalExpenses: cappedExpenses,
+      totalToArtist: baseAmount + bonusResult.totalApplied,
+      steps,
+      finalFormula: `max($${guaranteeSide.toLocaleString()} guarantee, net × ${deal.percentage}${walkouts.length ? ", walkout" : ""}) = ${baseAmount.toFixed(2)}`,
+      bonusesApplied: bonusResult.applied,
+      bonusesNotTriggered: bonusResult.notTriggered,
+    };
+  }
+
+  // ---------- everything else: not supported ----------
   return {
     supported: false,
     dealType: deal.dealType,
-    reason:
-      `${friendlyName[deal.dealType]} deals aren't supported in the in-app tool yet. ` +
-      `Power users at venues like The Crescent default to spreadsheets for these.`,
+    reason: "Door deals aren't supported in the in-app tool yet.",
   };
 }
 
@@ -240,11 +355,9 @@ function applyBonuses(
           reason: `${ctx.tickets} < ${b.threshold}`,
         });
       }
+    } else if (b.type === "gross_percentage_above_threshold") {
+      // Handled as a vs-deal candidate, not an additive bonus — skip here.
     } else if (b.type === "tier_ratchet") {
-      // Tier ratchets fundamentally change the percentage structure. The
-      // current engine only supports flat % of gross — we can't apply a
-      // ratcheting structure on top of it without knowing which deal type
-      // it's modifying. Report as not-applicable.
       notTriggered.push({
         label: b.label,
         amount: 0,

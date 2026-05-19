@@ -52,6 +52,7 @@ export default async function ShowDetailPage({
     agent,
     agency,
     deal,
+    venue,
     settlement,
     ticketSales,
     expenses,
@@ -326,6 +327,14 @@ export default async function ShowDetailPage({
                         {formatMoneyCompact(grossSoFar - totalFees)}
                       </span>
                     </div>
+                    {venue?.capacity && (
+                      <div className="mt-1.5 text-ink-400">
+                        <span className="font-mono tabular text-ink-700">
+                          {Math.round((totalTickets / venue.capacity) * 100)}%
+                        </span>
+                        {" "}capacity · {totalTickets} / {venue.capacity}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="text-[12px] text-ink-400 pt-3 border-t border-ink-100/80">
@@ -483,6 +492,7 @@ function BonusBadge({ type }: { type: Bonus["type"] }) {
     sellout: "sellout",
     attendance_threshold: "attend",
     tier_ratchet: "ratchet",
+    gross_percentage_above_threshold: "walkout",
   };
   return (
     <span className="inline-flex shrink-0 items-center px-1.5 py-px rounded text-[9px] font-mono uppercase tracking-wider bg-white ring-1 ring-brand-200/50 text-brand-800">
